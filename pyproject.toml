@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "asturtool"
+version = "0.1.0"
+description = "Developer tool for git repositories"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+
+[project.scripts]
+asturtool = "astur_tool.app:main"
+
+[tool.setuptools]
+packages = ["astur_tool"]

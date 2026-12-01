@@ -1,0 +1,240 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="asturtool" width="560">
+  </picture>
+</p>
+
+<p align="center">
+  A terminal tool that builds any project, checks what it needs, and manages
+  its git submodules.
+</p>
+
+```
+  asturtool submodules  to the newest commit on the remote
+  ───────────────────────────────────────────────────────────────────────
+
+    ✔ dependencies/json     4f1c2a9  up to date
+  ❯ ◉ dependencies/testing  4f1c2a9  2 new commits
+
+  ───────────────────────────────────────────────────────────────────────
+  4f1c2a9 → b83d07e   branch main
+  b83d07e  Add fixtures  2 hours ago
+  91aa5c0  Fix the runner on Windows  3 days ago
+
+  ↑↓ move   space select   a all   enter update
+  m use recorded   r refresh   q back
+```
+
+- **Interactive or scripted.** Use the full-screen pages, or one command in a
+  script.
+- **Careful.** It refuses a change when it could lose your local work.
+- **Configured per project.** One small `asturtool.toml` in each repository.
+- **No dependencies.** Only Python 3.11 or later, and git.
+
+## Install
+
+You need Python 3.11 or later, git, and one of
+[pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
+
+```
+pipx install git+https://github.com/xurdegarpal/astur-tooling.git
+```
+
+```
+uv tool install git+https://github.com/xurdegarpal/astur-tooling.git
+```
+
+To update it, use `pipx upgrade asturtool` or `uv tool upgrade asturtool`. To
+remove it, use `pipx uninstall asturtool` or `uv tool uninstall asturtool`.
+
+## Use
+
+In a folder of your project, open the menu:
+
+```
+asturtool
+```
+
+After you clone a project that uses asturtool, get it ready and build it:
+
+```
+asturtool submodules --update --to recorded
+asturtool check --install
+asturtool build
+```
+
+The tool uses the repository of the current folder. Inside a submodule, that is
+the submodule. To use another repository, put `--repo` before the command:
+
+```
+asturtool --repo path/to/project submodules --list
+```
+
+## Configure a project
+
+Put an `asturtool.toml` in the root of the project repository, and commit it:
+
+```toml
+[project]
+name = "my-project"
+
+[submodules]
+folder = "dependencies"
+target = "latest"
+```
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `project.name` | Name that the tool shows | Name of the root folder |
+| `submodules.folder` | Use only the submodules below this folder | All submodules |
+| `submodules.target` | `latest` or `recorded`; `--to` overrides it | `latest` |
+
+Every setting is optional, and so is the file. An unknown setting is an error.
+
+### Requirements
+
+Write one `[[requires]]` for each program that the project needs:
+
+```toml
+[[requires]]
+name = "CMake"
+check = ["cmake", "--version"]
+version = ">=3.24,<5"
+install.windows = ["winget", "install", "--id", "Kitware.CMake", "-e"]
+install.linux = "See https://cmake.org/download"
+
+[[requires]]
+name = "Visual Studio"
+platforms = ["windows"]
+check = ["{python}", "tools/check_vs.py"]
+version = ">=18.0"
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | Name that the tool shows |
+| `check` | Command that exits with 0 when the program is there |
+| `version` | Conditions on the version that the check prints (optional) |
+| `platforms` | `windows`, `linux`, `macos` (default: all) |
+| `install.<platform>` | A command to run, or a text to show (optional) |
+
+The version is the first number with points in the output. For a special case,
+let `check` run a script of the project. A submodule that is not downloaded also
+counts as missing.
+
+### Build
+
+```toml
+[build]
+default = "debug"
+
+[build.profiles.debug]
+steps = [
+    ["cmake", "--preset", "vs2026"],
+    ["cmake", "--build", "--preset", "debug"],
+]
+```
+
+The steps run in order in the root of the project, and the first failure stops
+the build.
+
+A command is a list, and it runs without a shell. A name without a folder comes
+from the `PATH`. A name with a folder is relative to the project. `{python}` is
+the Python that runs the tool. With pipx or uv, that Python has only the
+standard library.
+
+> [!WARNING]
+> `check` and `build` run the commands of `asturtool.toml`. Use them only in a
+> repository that you trust. The other commands do not run anything from it.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `asturtool` | Open the menu, with a page for each command |
+| `asturtool check` | Show what is missing or too old |
+| `asturtool check --install` | Ask, then run the install commands |
+| `asturtool check --install --yes` | Install without a question |
+| `asturtool build` | Check, then build the default profile |
+| `asturtool build PROFILE` | Build this profile |
+| `asturtool build --no-check` | Build also when something is missing |
+| `asturtool build --list` | Show the profiles |
+| `asturtool submodules` | Open the submodules page |
+| `asturtool submodules --list` | Fetch and show the state |
+| `asturtool submodules --update` | Update to the configured target |
+| `asturtool submodules --update PATH` | Update only this submodule |
+| `asturtool submodules --update --to recorded` | Use the recorded commits |
+| `asturtool add` | Open the page to add a submodule |
+| `asturtool add URL` | Add it below `submodules.folder` |
+| `asturtool add URL PATH --branch NAME` | Choose the path and the branch |
+| `asturtool remove` | Open the page to remove a submodule |
+| `asturtool remove PATH` | Remove this submodule |
+| `asturtool remove PATH --delete-ignored` | Delete its ignored files too |
+
+`PATH` is the path from the repository root, as in `.gitmodules`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Failed or blocked |
+| 2 | Wrong usage |
+| 130 | Interrupted |
+
+Set `NO_COLOR` to turn off colors, and `ASTURTOOL_ASCII` to use only ASCII symbols.
+
+## What it protects
+
+The tool never commits. `add` and `remove` stage their change, and you commit
+it. After an update, use `git add` to record the new commit.
+
+**Update** changes only a submodule that is clean, complete, published and has
+no nested submodules. It reports every other state and leaves the files
+unchanged.
+
+**Add** puts everything back when it fails. It refuses a URL that contains a
+password, because `.gitmodules` would publish it.
+
+**Remove** refuses when the submodule has uncommitted changes, or a commit that
+the remote does not have. This includes other branches, stashes, tags and the
+reflog. It asks the remote, so a downloaded submodule needs the network.
+
+> [!WARNING]
+> `remove` deletes the folder of the submodule and its repository in
+> `.git/modules`. The hooks and local settings of that repository are lost.
+
+## Development
+
+| Path | Content |
+| --- | --- |
+| `astur_tool/app.py` | Command line and menu |
+| `astur_tool/project.py` | Settings of `asturtool.toml` |
+| `astur_tool/submodules.py` | Inspect and update |
+| `astur_tool/changes.py` | Add and remove |
+| `astur_tool/requirements.py`, `builds.py` | Check, install and build |
+| `astur_tool/process.py` | Runs the commands of a project |
+| `astur_tool/task_commands.py` | Command line of check and build |
+| `astur_tool/screens.py`, `change_pages.py`, `task_pages.py` | Full-screen pages |
+| `astur_tool/git.py`, `terminal.py` | Access to git and to the terminal |
+
+A new command is one entry in `COMMANDS` in `app.py`. If it has settings, add
+them to `project.py`.
+
+To work on the tool, install it from a clone. Your changes apply immediately:
+
+```
+git clone https://github.com/xurdegarpal/astur-tooling.git
+pip install -e astur-tooling
+```
+
+Or run it without installation: `python path/to/astur-tooling/asturtool.py`.
+
+Run the tests, which use temporary repositories and no network:
+
+```
+python -m unittest discover tests
+```
+
+## License
+
+[MIT](LICENSE)

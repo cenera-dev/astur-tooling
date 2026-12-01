@@ -1,0 +1,331 @@
+"""Tests of check and build, with real commands in a temporary folder."""
+
+import contextlib
+import io
+import os
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_submodules as base  # noqa: E402
+from astur_tool import process, requirements  # noqa: E402
+from astur_tool.change_pages import Phase  # noqa: E402
+from astur_tool.project import ConfigError, load_project  # noqa: E402
+from astur_tool.requirements import find_version, version_matches  # noqa: E402
+from astur_tool.screens import run_page  # noqa: E402
+from astur_tool.task_pages import BuildPage, CheckPage  # noqa: E402
+from astur_tool.terminal import Terminal  # noqa: E402
+
+PLATFORM = requirements.current_platform()
+
+
+def python(code):
+    return f"['{{python}}', '-c', \"\"\"{code}\"\"\"]"
+
+
+def requirement(name, code, extra=""):
+    return f"[[requires]]\nname = '{name}'\ncheck = {python(code)}\n{extra}\n"
+
+
+def build(*steps, name="debug"):
+    return f"[build.profiles.{name}]\nsteps = [{', '.join(steps)}]\n"
+
+
+WRITE = python("open('built', 'a').write('x')")
+# Missing until its install command has run.
+TOOL = requirement(
+    "Tool", "import os; print('tool 2.1'); exit(not os.path.exists('tool'))",
+    f"install.{PLATFORM} = " + python("open('tool', 'w')"))
+
+
+class TaskTest(base.RepositoryFixture):
+    def run_tool(self, code, *arguments):
+        result = self.asturtool(*arguments)
+        self.assertEqual(result.returncode, code,
+                         result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def built(self):
+        path = self.project / "built"
+        return path.read_text() if path.exists() else ""
+
+
+class CheckTest(TaskTest):
+    def test_good_and_bad(self):
+        self.configure(
+            requirement("Good", "print('good version 3.2.1')", "version='>=3.2'")
+            + requirement("Old", "print('1.9')", "version = '>=1.10'")
+            + "[[requires]]\nname = 'Gone'\ncheck = ['no-such-program-x']\n")
+        output = self.run_tool(1, "check")
+        self.assertIn("3.2.1", output)
+        self.assertIn("1.9, but it needs >=1.10", output)
+        self.assertIn("no-such-program-x not found", output)
+        self.assertIn("extern/lib  downloaded", output)
+
+    def test_failed_check_shows_its_error(self):
+        self.configure(requirement("Bad", "exit('no compiler')"))
+        self.assertIn("no compiler", self.run_tool(1, "check"))
+
+    def test_version_on_stderr_and_no_version(self):
+        self.configure(requirement(
+            "Err", "import sys; print('v 17.0', file=sys.stderr)",
+            "version = '>=17'"))
+        self.run_tool(0, "check")
+        self.configure(requirement("None", "print('hi')", "version = '>=1'"))
+        self.assertIn("no version", self.run_tool(1, "check"))
+
+    def test_other_platform_is_skipped(self):
+        other = "linux" if PLATFORM != "linux" else "windows"
+        self.configure(requirement("Other", "exit(1)",
+                                   f"platforms = ['{other}']"))
+        self.assertNotIn("Other", self.run_tool(0, "check"))
+
+    def test_missing_submodule(self):
+        self.clone()
+        self.assertIn("not downloaded", self.run_tool(1, "check"))
+
+    def test_check_does_not_install(self):
+        self.configure(TOOL)
+        self.assertIn("install:", self.run_tool(1, "check"))
+        self.assertFalse((self.project / "tool").exists())
+
+    def test_install(self):
+        self.configure(TOOL)
+        self.run_tool(2, "check", "--install")
+        self.assertFalse((self.project / "tool").exists())
+        self.assertIn("Tool  ", self.run_tool(0, "check", "--install", "--yes"))
+        self.assertTrue((self.project / "tool").exists())
+
+    def test_failed_install(self):
+        self.configure(requirement("Bad", "exit(1)", f"install.{PLATFORM} = "
+                                   + python("exit(3)")))
+        self.assertIn("install failed: Bad",
+                      self.run_tool(1, "check", "--install", "--yes"))
+
+    def test_install_text_is_not_run(self):
+        self.configure(requirement("Bad", "exit(1)",
+                                   f"install.{PLATFORM} = 'Read the page'"))
+        output = self.run_tool(1, "check", "--install", "--yes")
+        self.assertIn("install: Read the page", output)
+
+    def test_slow_check(self):
+        self.configure(requirement("Slow", "import time; time.sleep(60)"))
+        project = load_project(self.project)
+        with mock.patch.object(requirements, "CHECK_TIMEOUT_SECONDS", 1):
+            checks = requirements.check_all(project)
+        self.assertIn("took too long", checks[0].text)
+
+    def test_program_in_the_repository_is_not_used(self):
+        name = "fake.cmd" if os.name == "nt" else "fake"
+        (self.project / name).write_text("echo 1.0\n")
+        os.chmod(self.project / name, 0o755)
+        self.configure("[[requires]]\nname = 'Fake'\ncheck = ['fake']\n")
+        with contextlib.chdir(self.project):
+            self.assertIn("not found", self.run_tool(1, "check"))
+            self.assertIsNone(process.find_program("fake", self.project))
+        self.assertIsNotNone(process.find_program("./fake", self.project))
+
+    def test_nothing(self):
+        self.assertIn("nothing to check", self.asturtool(
+            "check", folder=self.library).stdout)
+
+
+class BuildTest(TaskTest):
+    def test_steps_run_in_order_in_the_root(self):
+        self.configure(build(python("open('built', 'w').write('a')"), WRITE))
+        result = self.asturtool("build", folder=self.project / "extern")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(result.stdout.index("[1/2]"),
+                        result.stdout.index("[2/2]"))
+        self.assertEqual(self.built(), "ax")
+
+    def test_first_failure_stops(self):
+        self.configure(build(python("exit(7)"), WRITE))
+        self.assertIn("step 1 of 2 failed with exit code 7",
+                      self.run_tool(1, "build"))
+        self.assertEqual(self.built(), "")
+
+    def test_missing_program(self):
+        self.configure(build("['no-such-program-x']"))
+        self.assertIn("no-such-program-x not found", self.run_tool(1, "build"))
+
+    def test_missing_requirement_stops(self):
+        self.configure(TOOL + build(WRITE))
+        self.assertIn("not built", self.run_tool(1, "build"))
+        self.assertEqual(self.built(), "")
+        self.run_tool(0, "build", "--no-check")
+        self.assertEqual(self.built(), "x")
+
+    def test_profiles(self):
+        both = build(WRITE) + build(python("exit(1)"), name="release")
+        self.configure(both)
+        self.assertIn("no default profile", self.run_tool(2, "build"))
+        self.run_tool(0, "build", "debug")
+        self.run_tool(1, "build", "release")
+        self.assertIn("no such profile", self.run_tool(2, "build", "other"))
+        self.configure("[build]\ndefault = 'debug'\n" + both)
+        self.assertIn("debug  (default)", self.run_tool(0, "build", "--list"))
+        self.run_tool(0, "build")
+
+    def test_nothing(self):
+        self.assertIn("nothing to build", self.run_tool(2, "build"))
+
+    def test_other_commands_run_nothing(self):
+        self.configure(requirement("R", "open('ran', 'w')")
+                       + build(python("open('ran', 'w')")))
+        self.run_tool(0, "submodules", "--list")
+        self.run_tool(0, "build", "--list")
+        self.assertFalse((self.project / "ran").exists())
+
+
+class FakeTerminal:
+    """Gives the keys one by one, when the page waits for the user."""
+
+    def __init__(self, page, keys):
+        self._page = page
+        self._keys = list(keys)
+        self.suspensions = 0
+        self.screens = []
+
+    def size(self):
+        return 100, 30
+
+    def draw(self, lines):
+        self.screens.append("\n".join("".join(t for t, _ in line)
+                                      for line in lines))
+
+    def read_key(self, timeout, text=False):
+        if self._page._phase is Phase.WORKING:
+            self._page._worker.join()
+            return None
+        return self._keys.pop(0) if self._keys else "q"
+
+    @contextlib.contextmanager
+    def suspended(self):
+        self.suspensions += 1
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield
+
+
+class PageTest(TaskTest):
+    def run_keys(self, page_type, *keys):
+        page = page_type(load_project(self.project), SimpleNamespace())
+        terminal = FakeTerminal(page, keys)
+        run_page(terminal, page)
+        return terminal
+
+    def test_check_page_installs_after_a_question(self):
+        self.configure(TOOL)
+        terminal = self.run_keys(CheckPage, "enter", "y")
+        self.assertTrue((self.project / "tool").exists())
+        self.assertEqual(terminal.suspensions, 1)
+        question = next(s for s in terminal.screens if "Run these" in s)
+        self.assertIn("open('tool', 'w')", question)
+        self.assertIn("2.1", terminal.screens[-1])
+
+    def test_check_page_no(self):
+        self.configure(TOOL)
+        for keys in (("enter", "n"), ("a", "esc"), ()):
+            self.run_keys(CheckPage, *keys)
+        self.assertFalse((self.project / "tool").exists())
+
+    def test_check_page_install_all(self):
+        self.configure(TOOL)
+        self.run_keys(CheckPage, "a", "y")
+        self.assertTrue((self.project / "tool").exists())
+
+    def test_check_page_without_install_command(self):
+        terminal = self.run_keys(CheckPage, "enter")
+        self.assertIn("no install command", terminal.screens[-1])
+
+    def test_build_page(self):
+        self.configure("[build]\ndefault = 'debug'\n"
+                       + build(python("exit(1)"), name="release")
+                       + build(WRITE))
+        terminal = self.run_keys(BuildPage, "enter")
+        self.assertEqual(self.built(), "x")
+        self.assertIn("debug is built", terminal.screens[-1])
+        terminal = self.run_keys(BuildPage, "up", "enter")
+        self.assertIn("failed with exit code 1", terminal.screens[-1])
+
+    def test_build_page_asks_when_something_is_missing(self):
+        self.configure(TOOL + build(WRITE))
+        terminal = self.run_keys(BuildPage, "enter", "n")
+        self.assertIn("Build anyway?", "".join(terminal.screens))
+        self.assertEqual(self.built(), "")
+        self.run_keys(BuildPage, "enter", "y")
+        self.assertEqual(self.built(), "x")
+
+    def test_interrupted_build(self):
+        self.configure(build(WRITE))
+        with mock.patch("astur_tool.builds.run_live",
+                        side_effect=KeyboardInterrupt):
+            terminal = self.run_keys(BuildPage, "enter")
+        self.assertIn("interrupted", terminal.screens[-1])
+
+    def test_empty_pages(self):
+        self.assertIn("nothing to build",
+                      self.run_keys(BuildPage, "enter", "down").screens[-1])
+
+
+class SuspendTest(unittest.TestCase):
+    def test_restores_and_enters_again(self):
+        events = []
+        terminal = Terminal()
+
+        def enter():
+            events.append("enter")
+            terminal._restore.append(lambda: events.append("restore"))
+
+        with (mock.patch.object(terminal, "_enter", enter),
+              mock.patch("sys.stdout"),
+              mock.patch("builtins.input", side_effect=KeyboardInterrupt)):
+            with terminal, terminal.suspended():
+                events.append("job")
+        self.assertEqual(events,
+                         ["enter", "restore", "job", "enter", "restore"])
+
+
+class ParseTest(unittest.TestCase):
+    load = base.ConfigTest.load
+
+    def test_versions(self):
+        for found, wanted, expected in (
+                ("3.10", ">=3.9", True), ("3.9", ">=3.10", False),
+                ("4", "==4.0.0", True), ("4.2", ">=4,<5", True),
+                ("5.0", ">=4,<5", False), ("4", ">4", False),
+                ("4.0.1", ">4", True), ("4", "<=4.0", True)):
+            with self.subTest(found=found, wanted=wanted):
+                self.assertIs(version_matches(found, wanted), expected)
+
+    def test_find_version(self):
+        for text, version in (("cmake version 4.2.1-rc1", "4.2.1"),
+                              ("Visual Studio 2026 18.0.1", "18.0.1"),
+                              ("node v22", "22"), ("none", "")):
+            self.assertEqual(find_version(text), version)
+
+    def test_wrong_config(self):
+        base_text = "[[requires]]\nname = 'x'\ncheck = ['x']\n"
+        for text in (
+                "requires = 1", "[requires]\nname = 'x'",
+                "[[requires]]\nname = 'x'", "[[requires]]\ncheck = ['x']",
+                "[[requires]]\nname = 'x'\ncheck = 'x --version'",
+                "[[requires]]\nname = 'x'\ncheck = []",
+                base_text + "version = '4'", base_text + "version = '>=a'",
+                base_text + "platforms = ['dos']", base_text + "chek = 1",
+                base_text + "install.windos = 'x'",
+                base_text + "install.windows = 1", "build = 1",
+                "[build]\ndefault = 'x'", "[build]\nprofiles = 1",
+                "[build.profiles.x]", "[build.profiles.x]\nsteps = []",
+                "[build.profiles.x]\nsteps = ['cmake']",
+                "[build.profiles.x]\nsteps = [['a']]\nextra = 1"):
+            with self.subTest(text=text), self.assertRaises(ConfigError):
+                self.load(text)
+
+
+if __name__ == "__main__":
+    unittest.main()
