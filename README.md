@@ -10,6 +10,10 @@
   its git submodules.
 </p>
 
+<p align="center">
+  <a href="https://github.com/cenera-dev/astur-tooling/actions/workflows/ci.yml"><img src="https://github.com/cenera-dev/astur-tooling/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
+
 ```
   asturtool submodules  to the newest commit on the remote
   ───────────────────────────────────────────────────────────────────────
@@ -38,11 +42,11 @@ You need Python 3.11 or later, git, and one of
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```
-pipx install git+https://github.com/xurdegarpal/astur-tooling.git
+pipx install git+https://github.com/cenera-dev/astur-tooling.git
 ```
 
 ```
-uv tool install git+https://github.com/xurdegarpal/astur-tooling.git
+uv tool install git+https://github.com/cenera-dev/astur-tooling.git
 ```
 
 To update it, use `pipx upgrade asturtool` or `uv tool upgrade asturtool`. To
@@ -223,7 +227,7 @@ them to `project.py`.
 To work on the tool, install it from a clone. Your changes apply immediately:
 
 ```
-git clone https://github.com/xurdegarpal/astur-tooling.git
+git clone https://github.com/cenera-dev/astur-tooling.git
 pip install -e astur-tooling
 ```
 

@@ -224,7 +224,8 @@ class PageTest(TaskTest):
         self.assertTrue((self.project / "tool").exists())
         self.assertEqual(terminal.suspensions, 1)
         question = next(s for s in terminal.screens if "Run these" in s)
-        self.assertIn("open('tool', 'w')", question)
+        requirement = load_project(self.project).requirements[0]
+        self.assertIn(requirement.install_text, question)
         self.assertIn("2.1", terminal.screens[-1])
 
     def test_check_page_no(self):
