@@ -42,15 +42,18 @@ You need Python 3.11 or later, git, and one of
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```
-pipx install git+https://github.com/cenera-dev/astur-tooling.git
+pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.2.0
 ```
 
 ```
-uv tool install git+https://github.com/cenera-dev/astur-tooling.git
+uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.2.0
 ```
 
-To update it, use `pipx upgrade asturtool` or `uv tool upgrade asturtool`. To
-remove it, use `pipx uninstall asturtool` or `uv tool uninstall asturtool`.
+To update it, run `asturtool update`. It looks for a newer release and shows the
+command that installs it. `pipx upgrade` and `uv tool upgrade` stay on the
+release that you installed. The tool looks for updates only when you ask.
+
+To remove it, use `pipx uninstall asturtool` or `uv tool uninstall asturtool`.
 
 ## Use
 
@@ -80,6 +83,9 @@ asturtool --repo path/to/project submodules --list
 Put an `asturtool.toml` in the root of the project repository, and commit it:
 
 ```toml
+[asturtool]
+version = ">=0.2,<1"
+
 [project]
 name = "my-project"
 
@@ -90,6 +96,7 @@ target = "latest"
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
+| `asturtool.version` | Versions of asturtool that can use this file | All versions |
 | `project.name` | Name that the tool shows | Name of the root folder |
 | `submodules.folder` | Use only the submodules below this folder | All submodules |
 | `submodules.target` | `latest` or `recorded`; `--to` overrides it | `latest` |
@@ -175,6 +182,8 @@ standard library.
 | `asturtool remove` | Open the page to remove a submodule |
 | `asturtool remove PATH` | Remove this submodule |
 | `asturtool remove PATH --delete-ignored` | Delete its ignored files too |
+| `asturtool update` | Look for a newer version of asturtool |
+| `asturtool --version` | Show the version |
 
 `PATH` is the path from the repository root, as in `.gitmodules`.
 
@@ -216,9 +225,10 @@ reflog. It asks the remote, so a downloaded submodule needs the network.
 | `astur_tool/submodules.py` | Inspect and update |
 | `astur_tool/changes.py` | Add and remove |
 | `astur_tool/requirements.py`, `builds.py` | Check, install and build |
+| `astur_tool/updates.py`, `version.py` | Releases and the version |
 | `astur_tool/process.py` | Runs the commands of a project |
 | `astur_tool/task_commands.py` | Command line of check and build |
-| `astur_tool/screens.py`, `change_pages.py`, `task_pages.py` | Full-screen pages |
+| `astur_tool/screens.py`, `change_pages.py`, `task_pages.py`, `update_page.py` | Full-screen pages |
 | `astur_tool/git.py`, `terminal.py` | Access to git and to the terminal |
 
 A new command is one entry in `COMMANDS` in `app.py`. If it has settings, add
@@ -238,6 +248,24 @@ Run the tests, which use temporary repositories and no network:
 ```
 python -m unittest discover tests
 ```
+
+### Release
+
+1. Change `VERSION` in `astur_tool/version.py`, and the two tags in Install.
+   Before 1.0, raise the middle number when an `asturtool.toml` that worked can
+   stop working, and the last number for other changes.
+2. Merge it, and wait until CI passes on `main`.
+3. Make the tag on that commit, and push it:
+
+```
+git switch main
+git pull
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub Actions tests it again and creates the release. Users get a version as
+soon as its tag exists. Do not move a tag: release the next version instead.
 
 ## License
 

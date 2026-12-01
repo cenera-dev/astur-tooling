@@ -6,12 +6,14 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .builds import Build, parse_build
 from .config import ConfigError, check_names, text_setting
-from .requirements import parse_requirements
+from .requirements import parse_requirements, version_matches
 from .submodules import Target
+from .version import VERSION
 
 CONFIG_NAME = "asturtool.toml"
-KNOWN_SECTIONS = {"project", "submodules", "requires", "build"}
-KNOWN_SETTINGS = {"project": {"name"}, "submodules": {"folder", "target"}}
+KNOWN_SECTIONS = {"asturtool", "project", "submodules", "requires", "build"}
+KNOWN_SETTINGS = {"asturtool": {"version"}, "project": {"name"},
+                  "submodules": {"folder", "target"}}
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,20 @@ def _read(path):
         return {}
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(str(error)) from None
+
+
+# This comes before every other check. A newer file can have settings that this
+# version does not know, and an unknown setting would hide the real reason.
+def _check_version(config):
+    section = config.get("asturtool", {})
+    if not isinstance(section, dict):
+        raise ConfigError("asturtool must be a section")
+    if "version" not in section:
+        return
+    wanted = text_setting(section["version"], "asturtool.version")
+    if not version_matches(VERSION, wanted):
+        raise ConfigError(f"this project needs asturtool {wanted}, and you "
+                          f"have {VERSION}. See: asturtool update")
 
 
 def _check_config(config):
@@ -64,6 +80,7 @@ def _target(value):
 def load_project(root):
     try:
         config = _read(root / CONFIG_NAME)
+        _check_version(config)
         _check_config(config)
         submodules = config.get("submodules", {})
         return Project(root, config.get("project", {}).get("name", root.name),

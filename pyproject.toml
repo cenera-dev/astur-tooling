@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asturtool"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Developer tool for git repositories"
 readme = "README.md"
 license = {text = "MIT"}
@@ -15,3 +15,6 @@ asturtool = "astur_tool.app:main"
 
 [tool.setuptools]
 packages = ["astur_tool"]
+
+[tool.setuptools.dynamic]
+version = {attr = "astur_tool.version.VERSION"}

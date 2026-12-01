@@ -20,6 +20,9 @@ from .task_commands import (add_build_arguments, add_check_arguments,
 from .task_pages import BuildPage, CheckPage
 from .terminal import (Terminal, enable_windows_codes, is_interactive, paint,
                        printable, symbols, text_width, use_utf8_output, uses_color)
+from .update_page import UpdatePage
+from .updates import run_update
+from .version import VERSION
 
 
 @dataclass
@@ -32,6 +35,7 @@ class Command:
     is_batch: Callable
     run_batch: Callable
     make_page: Callable
+    needs_project: bool = True
 
 
 def add_submodule_arguments(parser):
@@ -189,6 +193,10 @@ COMMANDS = [
             add_remove_arguments, remove_usage_error,
             lambda arguments: bool(arguments.path), run_remove_batch,
             RemovePage),
+    Command("update", "Update asturtool", "Look for a newer version of this tool",
+            lambda parser: None, lambda arguments: "",
+            lambda arguments: True, run_update, UpdatePage,
+            needs_project=False),
 ]
 
 
@@ -196,6 +204,8 @@ def parse_arguments(arguments):
     parser = argparse.ArgumentParser(
         prog="asturtool", description="asturtool developer tool. Without a command, "
                                   "it opens the menu.")
+    parser.add_argument("--version", action="version",
+                        version=f"asturtool {VERSION}")
     parser.add_argument("--repo", default=".", metavar="FOLDER",
                         help="a folder in the repository to use (default: the "
                              "current folder)")
@@ -228,7 +238,10 @@ def run(arguments):
     if error:
         print(f"asturtool: {error}", file=sys.stderr)
         return EXIT_USAGE
-    project = load_project(repository_root(arguments.repo))
+    # An update must also work when the project needs a newer version.
+    needs_project = command is None or command.needs_project
+    project = (load_project(repository_root(arguments.repo)) if needs_project
+               else None)
     if command and command.is_batch(arguments):
         return command.run_batch(project, arguments)
     if not is_interactive():
