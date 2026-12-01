@@ -14,12 +14,28 @@ if os.name != "nt":
     import fcntl
     import pty
     import select
+    import signal
     import struct
     import subprocess
     import termios
 
 WAIT_SECONDS = 30
 DOWN = "\x1b[B"
+# macOS takes the terminal away when the first process of its session ends. So
+# this process starts the program, and compares the terminal after it. macOS
+# can set other flags by itself, so it compares only what the program changes.
+LEADER = """
+import signal, subprocess, sys, termios
+
+def state():
+    values = termios.tcgetattr(0)
+    return values[:3], values[3] & (termios.ICANON | termios.ECHO | termios.ISIG)
+
+signal.signal(signal.SIGINT, lambda *_: None)
+before = state()
+code = subprocess.Popen(sys.argv[1:]).wait()
+print("LEADER", "code", code, "restored", state() == before, flush=True)
+"""
 CONFIG = """
 [[requires]]
 name = "Python"
@@ -41,7 +57,6 @@ class UiTest(base.RepositoryFixture):
         self.configure(CONFIG)
         self.descriptor, child = pty.openpty()
         fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
-        self.before = termios.tcgetattr(child)
         self.child = child
 
         def own_terminal():
@@ -52,15 +67,18 @@ class UiTest(base.RepositoryFixture):
         environment.pop("COLUMNS", None)
         environment.pop("LINES", None)
         self.process = subprocess.Popen(
-            [sys.executable, "-B", str(base.PROJECT / "asturtool.py")],
+            [sys.executable, "-c", LEADER, sys.executable, "-B",
+             str(base.PROJECT / "asturtool.py")],
             cwd=self.project, stdin=child, stdout=child, stderr=child,
             env=environment, preexec_fn=own_terminal)
         self.output = ""
         self.addCleanup(self.close)
 
     def close(self):
-        if self.process.poll() is None:
-            self.process.kill()
+        try:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
         self.process.wait()
         os.close(self.descriptor)
         os.close(self.child)
@@ -111,13 +129,7 @@ class UiTest(base.RepositoryFixture):
         self.send("\x1b")
         self.expect("developer tool")
         self.send("q")
-        # macOS closes the program only when somebody reads its last output.
-        end = time.monotonic() + WAIT_SECONDS
-        while self.process.poll() is None and time.monotonic() < end:
-            if select.select([self.descriptor], [], [], 0.1)[0]:
-                os.read(self.descriptor, 65536)
-        self.assertEqual(self.process.poll(), 0)
-        self.assertEqual(termios.tcgetattr(self.child)[:4], self.before[:4])
+        self.expect("LEADER code 0 restored True")
 
 
 if __name__ == "__main__":
