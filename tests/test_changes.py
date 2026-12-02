@@ -273,6 +273,15 @@ class RemoveTest(ChangeTest):
             file.write("# mine\n")
         self.assert_refused("not staged", *self.REMOVE)
 
+    def test_nested_submodules_block(self):
+        self.git(self.submodule, "submodule", "--quiet", "add",
+                 self.library.as_uri(), "inner")
+        self.git(self.submodule, "commit", "--quiet", "-m", "add inner")
+        self.git(self.submodule, "push", "--quiet", "origin",
+                 "HEAD:refs/heads/nested")
+        self.git(self.project, "commit", "--quiet", "-am", "move library")
+        self.assert_refused("it has nested submodules", *self.REMOVE)
+
     def test_old_repository_without_folder(self):
         self.git(self.project, "submodule", "deinit", "--quiet", "extern/lib")
         self.assert_refused("old repository", *self.REMOVE)

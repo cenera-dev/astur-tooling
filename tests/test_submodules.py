@@ -222,6 +222,94 @@ class RepositoryTest(RepositoryFixture):
         interactive.assert_called_once()
 
 
+class NestedTest(RepositoryFixture):
+    """The library gets a nested submodule in its latest commit."""
+
+    def setUp(self):
+        super().setUp()
+        self.inner = self.project.parent / "inner"
+        self.inner.mkdir()
+        self.git(self.inner, "init", "--quiet")
+        self.inner_first = self.commit_inner("first")
+        self.git(self.library, "submodule", "--quiet", "add",
+                 self.inner.as_uri(), "inner")
+        self.git(self.library, "commit", "--quiet", "-m", "add inner")
+        self.latest = self.git(self.library, "rev-parse", "HEAD")
+
+    def commit_inner(self, text):
+        (self.inner / "inner.txt").write_text(text)
+        self.git(self.inner, "add", ".")
+        self.git(self.inner, "commit", "--quiet", "-m", text)
+        return self.git(self.inner, "rev-parse", "HEAD")
+
+    def nested_head(self):
+        return self.git(self.submodule / "inner", "rev-parse", "HEAD")
+
+    def update(self, *arguments):
+        result = self.asturtool("submodules", "--update", *arguments)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_update_downloads_the_nested_submodule(self):
+        self.update()
+        self.assertEqual(self.head(), self.latest)
+        self.assertEqual(self.nested_head(), self.inner_first)
+
+    def test_nested_submodule_follows_the_recorded_commit(self):
+        self.update()
+        inner_second = self.commit_inner("second")
+        self.git(self.library / "inner", "pull", "--quiet")
+        self.git(self.library, "commit", "--quiet", "-am", "move inner")
+        self.latest = self.git(self.library, "rev-parse", "HEAD")
+        self.update()
+        self.assertEqual(self.head(), self.latest)
+        self.assertEqual(self.nested_head(), inner_second)
+
+    def test_commit_without_the_nested_submodule_blocks(self):
+        self.update()
+        result = self.asturtool("submodules", "--update", "--to", "recorded")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the new commit removes nested submodule inner",
+                      result.stdout)
+        self.assertEqual(self.head(), self.latest)
+
+    def test_clone_downloads_nested_submodules(self):
+        self.update()
+        self.git(self.project, "commit", "--quiet", "-am", "move library")
+        self.clone()
+        self.update("--to", "recorded")
+        self.assertEqual(self.head(), self.latest)
+        self.assertEqual(self.nested_head(), self.inner_first)
+
+    def test_unpushed_commit_in_nested_submodule_blocks(self):
+        self.update()
+        self.commit_inner("second")
+        self.git(self.library / "inner", "pull", "--quiet")
+        self.git(self.library, "commit", "--quiet", "-am", "move inner")
+        nested = self.submodule / "inner"
+        self.git(nested, "switch", "--quiet", "-c", "work")
+        (nested / "inner.txt").write_text("mine")
+        self.git(nested, "commit", "--quiet", "-am", "mine")
+        self.git(self.submodule, "commit", "--quiet", "-am", "record mine")
+        self.git(self.submodule, "push", "--quiet", "origin",
+                 "HEAD:refs/heads/side")
+        mine = self.nested_head()
+        result = self.asturtool("submodules", "--update")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("nested submodule inner: 1 local commit not pushed",
+                      result.stdout)
+        self.assertEqual(self.nested_head(), mine)
+
+    def test_changed_file_in_nested_submodule_blocks(self):
+        self.update()
+        before = self.head()
+        (self.submodule / "inner" / "inner.txt").write_text("mine")
+        self.git(self.library, "commit", "--quiet", "--allow-empty", "-m", "3")
+        result = self.asturtool("submodules", "--update")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("uncommitted change", result.stdout)
+        self.assertEqual(self.head(), before)
+
+
 class ConfigTest(unittest.TestCase):
     def load(self, text, encoding="utf-8"):
         with tempfile.TemporaryDirectory() as folder:

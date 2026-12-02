@@ -201,9 +201,11 @@ Set `NO_COLOR` to turn off colors, and `ASTURTOOL_ASCII` to use only ASCII symbo
 The tool never commits. `add` and `remove` stage their change, and you commit
 it. After an update, use `git add` to record the new commit.
 
-**Update** changes only a submodule that is clean, complete, published and has
-no nested submodules. It reports every other state and leaves the files
-unchanged.
+**Update** changes only a submodule that is clean, complete and published, and
+the same for each of its nested submodules. Nested submodules move to the
+commits that the new commit records, and missing ones are downloaded. It
+refuses a commit that removes a downloaded nested submodule. It reports every
+other state and leaves the files unchanged.
 
 **Add** puts everything back when it fails. It refuses a URL that contains a
 password, because `.gitmodules` would publish it.
