@@ -8,10 +8,12 @@ from .builds import Build, parse_build
 from .config import ConfigError, check_names, text_setting
 from .requirements import parse_requirements, version_matches
 from .submodules import Target
+from .testing import parse_test
 from .version import VERSION
 
 CONFIG_NAME = "asturtool.toml"
-KNOWN_SECTIONS = {"asturtool", "project", "submodules", "requires", "build"}
+KNOWN_SECTIONS = {"asturtool", "project", "submodules", "requires", "build",
+                  "test"}
 KNOWN_SETTINGS = {"asturtool": {"version"}, "project": {"name"},
                   "submodules": {"folder", "target"}}
 
@@ -24,6 +26,7 @@ class Project:
     target: Target = Target.LATEST
     requirements: tuple = ()
     build: Build = Build()
+    test: tuple = ()
 
 
 def _read(path):
@@ -87,6 +90,7 @@ def load_project(root):
                        _folder(submodules.get("folder", "")),
                        _target(submodules.get("target", Target.LATEST.value)),
                        parse_requirements(config.get("requires", [])),
-                       parse_build(config.get("build", {})))
+                       parse_build(config.get("build", {})),
+                       parse_test(config.get("test", {})))
     except ConfigError as error:
         raise ConfigError(f"{CONFIG_NAME}: {error}") from None

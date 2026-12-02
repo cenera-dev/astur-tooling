@@ -1,8 +1,9 @@
 """Finds, inspects and updates the git submodules of the repository.
 
 The tool changes only a submodule that it fully understands: its own
-repository, complete, clean, with nothing unpublished and without nested
-submodules. It refuses every other state, and the user updates it by hand.
+repository, complete, clean and with nothing unpublished, and the same for
+each nested submodule. It refuses every other state, and the user updates it
+by hand. Nested submodules follow the commits that their parent records.
 """
 
 import os
@@ -49,8 +50,10 @@ class Move:
     commit: str = ""
     added: int = 0
     removed: int = 0
-    has_nested: bool = False
     log: list = field(default_factory=list)
+    # A downloaded nested submodule that the commit does not have. git leaves
+    # its folder, and deleting it could lose ignored files.
+    dropped: str = ""
 
 
 @dataclass
@@ -199,16 +202,49 @@ def _count_unpushed(folder):
                    "--remotes", "--tags"))
 
 
-def _has_gitlinks(listing):
-    return any(line.startswith(GITLINK_MODE) for line in listing.splitlines())
+def nested_paths(folder):
+    listing = git(folder, "ls-files", "--stage", "-z")
+    return [path for entry, _, path in (
+        line.partition("\t") for line in listing.split("\0") if line)
+        if entry.startswith(GITLINK_MODE)]
+
+
+def _unfinished(directory):
+    return any((directory / name).exists() for name in UNFINISHED_OPERATIONS)
+
+
+# The update moves nested submodules to the commits that the new commit
+# records, so local work in them must be safe too. Uncommitted changes and
+# moved nested submodules already count as changes of the submodule.
+def _nested_problem(folder, prefix=""):
+    for path in nested_paths(folder):
+        name = prefix + path
+        nested = submodule_folder(folder, path)
+        if not os.path.lexists(nested / ".git"):
+            continue
+        if _goes_through_link(nested / ".git"):
+            return f"nested submodule {name}: its git directory is a link"
+        top = _path_output(nested, "rev-parse", "--show-toplevel")
+        if not _same_path(top, nested):
+            return f"nested submodule {name}: incomplete, check it by hand"
+        directory = _path_output(nested, "rev-parse", "--absolute-git-dir")
+        if _unfinished(directory):
+            return (f"nested submodule {name}: unfinished merge, rebase or "
+                    "other operation")
+        unpushed = _count_unpushed(nested)
+        if unpushed:
+            return (f"nested submodule {name}: " +
+                    plural(unpushed, "local commit") + " not pushed")
+        problem = _nested_problem(nested, name + "/")
+        if problem:
+            return problem
+    return ""
 
 
 def _unsafe_state(folder, directory):
-    if any((directory / name).exists() for name in UNFINISHED_OPERATIONS):
+    if _unfinished(directory):
         return "unfinished merge, rebase or other operation"
-    if _has_gitlinks(git(folder, "ls-files", "--stage")):
-        return "it has nested submodules: update it by hand"
-    return ""
+    return _nested_problem(folder)
 
 
 def _remote_branch(root, folder, submodule):
@@ -234,10 +270,14 @@ def _move(folder, commit):
                          f"HEAD...{commit}").split()
     log = git(folder, "log", f"--max-count={MAX_LISTED_COMMITS}",
               "--format=%h%x09%cr%x09%s", f"HEAD..{commit}").splitlines()
-    nested = _has_gitlinks(git(folder, "ls-tree", "-r", commit))
-    return Move(commit, int(added), int(removed), nested,
+    nested = nested_paths(folder)
+    kept = set(git(folder, "ls-tree", "-r", "-z", "--name-only", commit,
+                   "--", *nested).split("\0")) if nested else set()
+    dropped = [path for path in nested if path not in kept
+               and os.path.lexists(folder / path / ".git")]
+    return Move(commit, int(added), int(removed),
                 [line.split("\t", 2) for line in log
-                 if line.count("\t") >= 2])
+                 if line.count("\t") >= 2], dropped[0] if dropped else "")
 
 
 def _try_fetch(folder, status):
@@ -321,9 +361,9 @@ def make_plan(status, target):
                     (f", {local_work}" if local_work else ""))
     if local_work:
         return Plan(Action.BLOCKED, local_work)
-    if move.has_nested:
-        return Plan(Action.BLOCKED,
-                    "the new commit has nested submodules: update it by hand")
+    if move.dropped:
+        return Plan(Action.BLOCKED, f"the new commit removes nested submodule "
+                    f"{move.dropped}: update it by hand")
     if target is Target.LATEST and move.removed:
         return Plan(Action.BLOCKED,
                     f"not on {status.branch}: update it by hand")
@@ -345,9 +385,17 @@ def _verify_checkout(folder, commit):
                        "them, and check it with git status")
 
 
+# Moves the nested submodules to the commits that the submodule records, and
+# downloads the missing ones.
+def _update_nested(folder):
+    if nested_paths(folder):
+        git(folder, "submodule", "update", "--init", "--recursive",
+            "--checkout", timeout=DOWNLOAD_TIMEOUT_SECONDS)
+
+
 def _download(root, folder, status):
-    git(root, "submodule", "update", "--init", "--checkout", "--",
-        status.submodule.path, timeout=DOWNLOAD_TIMEOUT_SECONDS)
+    git(root, "submodule", "update", "--init", "--recursive", "--checkout",
+        "--", status.submodule.path, timeout=DOWNLOAD_TIMEOUT_SECONDS)
     if not os.path.lexists(folder / ".git"):
         raise GitError("git did not download it")
     git_directory(root, folder, status.submodule)
@@ -359,6 +407,7 @@ def _update(folder, status, target):
     commit = status.move_to(target).commit
     git(folder, "checkout", "--quiet", "--detach", "--no-overwrite-ignore",
         commit)
+    _update_nested(folder)
     _verify_checkout(folder, commit)
     return Result(True, f"{status.head[:7]} to {commit[:7]}")
 

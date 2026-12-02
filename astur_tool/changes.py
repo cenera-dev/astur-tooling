@@ -15,7 +15,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from .git import FETCH_TIMEOUT_SECONDS, GitError, git
 from .submodules import (DOWNLOAD_TIMEOUT_SECONDS, UNFINISHED_OPERATIONS,
                          Result, Status, find_submodules, git_directory,
-                         inspect, old_repository, plural, submodule_folder)
+                         inspect, nested_paths, old_repository, plural,
+                         submodule_folder)
 
 MODULES_FILE = ".gitmodules"
 STAGED_TEXT = "Review with git status, then commit."
@@ -249,6 +250,9 @@ def _check_present(root, removal):
         return plural(status.changed_files, "uncommitted change")
     if status.unsafe:
         return status.unsafe
+    # Only the submodule itself is checked for work that the remote lacks.
+    if nested_paths(folder):
+        return "it has nested submodules: remove it by hand"
     if (folder / ".git").is_dir():
         return ("its git directory is in its folder: run git submodule "
                 "absorbgitdirs first")

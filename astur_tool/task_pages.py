@@ -1,4 +1,4 @@
-"""The full-screen pages that check the requirements and build."""
+"""The full-screen pages that check the requirements, build and test."""
 
 from .builds import run_build
 from .change_pages import ChangePage, Phase
@@ -8,8 +8,9 @@ from .requirements import (Check, Requirement, check_all, install_all,
 from .screens import (BACK_KEYS, MAX_NAME_WIDTH, title_lines,
                       window_start, with_footer)
 from .submodules import Result
-from .task_commands import NO_PROFILES, NOTHING_REQUIRED
+from .task_commands import NO_PROFILES, NO_TESTS, NOTHING_REQUIRED
 from .terminal import pad_text, printable, symbols, text_width
+from .testing import run_tests
 
 DETAIL_ROWS = 6
 
@@ -148,11 +149,35 @@ class CheckPage(TaskPage):
                                 rows)
 
 
-class BuildPage(TaskPage):
+class CheckedJobPage(TaskPage):
+    """Checks the requirements, and asks before its job when one is missing."""
+
+    def __init__(self, project):
+        super().__init__(project)
+        self._missing = []
+
+    def _check_then_run(self):
+        self._start_checks(self._checked)
+
+    def _checked(self, outcome):
+        self._missing = missing(self._checks_of(outcome))
+        if self._missing:
+            self._phase = Phase.CONFIRM
+        else:
+            self._apply()
+
+    def _done(self, result):
+        self._show(result.text, "good" if result.ok else "bad")
+
+    def _missing_details(self):
+        return [(f"{check.requirement.name}: {check.text}", "bad")
+                for check in self._missing]
+
+
+class BuildPage(CheckedJobPage):
     def __init__(self, project, arguments):
         super().__init__(project)
         self._build = project.build
-        self._missing = []
         default = self._build.find(self._build.default)
         if default:
             self._cursor = self._build.profiles.index(default)
@@ -162,26 +187,15 @@ class BuildPage(TaskPage):
         if key in BACK_KEYS:
             self.finished = True
         elif key == "enter" and self._build.profiles:
-            self._start_checks(self._checked)
-
-    def _checked(self, outcome):
-        self._missing = missing(self._checks_of(outcome))
-        if self._missing:
-            self._phase = Phase.CONFIRM
-        else:
-            self._apply()
+            self._check_then_run()
 
     def _apply(self):
         profile = self._build.profiles[self._cursor]
-        self._set_job(lambda: run_build(self._project, profile), self._built)
-
-    def _built(self, result):
-        self._show(result.text, "good" if result.ok else "bad")
+        self._set_job(lambda: run_build(self._project, profile), self._done)
 
     def _details(self):
         if self._phase is Phase.CONFIRM:
-            return [(f"{check.requirement.name}: {check.text}", "bad")
-                    for check in self._missing]
+            return self._missing_details()
         steps = self._build.profiles[self._cursor].steps
         return [(f"{index}. {command_text(step)}", "dim")
                 for index, step in enumerate(steps, 1)]
@@ -202,3 +216,32 @@ class BuildPage(TaskPage):
                  for index, profile in enumerate(self._build.profiles)]
         return self._page_lines(body, items, self._details(), footer, columns,
                                 rows)
+
+
+class TestsPage(CheckedJobPage):
+    def __init__(self, project, arguments):
+        super().__init__(project)
+
+    def _on_edit_key(self, key):
+        if key in BACK_KEYS:
+            self.finished = True
+        elif key == "enter" and self._project.test:
+            self._check_then_run()
+
+    def _apply(self):
+        self._set_job(lambda: run_tests(self._project), self._done)
+
+    def lines(self, columns, rows):
+        body = title_lines("tests", self._project.name, columns)
+        body.append([("", "")])
+        footer = self._footer("Something is missing. Test anyway?", (
+            ("enter", "run the tests"), ("q", "back")))
+        if not self._project.test:
+            body.append([("  " + NO_TESTS, "dim")])
+            return with_footer(body, footer, rows)
+        body.append([("  " + command_text(self._project.test), "dim")])
+        if self._phase is Phase.CONFIRM:
+            body.append([("", "")])
+            body += [[("  " + text, style)]
+                     for text, style in self._missing_details()]
+        return with_footer(body, footer, rows)

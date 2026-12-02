@@ -5,9 +5,11 @@ from .git import defer_interrupts
 from .output import (EXIT_FAILED, EXIT_OK, EXIT_USAGE, print_error, print_line)
 from .requirements import check_all, install_all, installable, missing
 from .terminal import is_interactive, pad_text, printable, text_width
+from .testing import run_tests
 
 NOTHING_REQUIRED = "There is nothing to check: no [[requires]], no submodules."
 NO_PROFILES = "There is nothing to build: no [build.profiles] in asturtool.toml."
+NO_TESTS = "There is nothing to test: no [test] in asturtool.toml."
 
 
 def _checks(project):
@@ -87,13 +89,20 @@ def _find_profile(build, name):
     return profile
 
 
-def _is_ready(project):
+def _is_ready(project, done, verb):
     failed = missing(_checks(project))
     if failed:
         _print_checks(failed)
-        print_error("not built. Use asturtool check --install, or --no-check "
-                    "to build anyway.")
+        print_error(f"not {done}. Use asturtool check --install, or "
+                    f"--no-check to {verb} anyway.")
     return not failed
+
+
+def _print_result(result):
+    print()
+    style = "good" if result.ok else "bad"
+    print_line(style, style, result.text)
+    return EXIT_OK if result.ok else EXIT_FAILED
 
 
 def run_build_command(project, arguments):
@@ -109,10 +118,23 @@ def run_build_command(project, arguments):
     profile = _find_profile(build, arguments.profile or build.default)
     if profile is None:
         return EXIT_USAGE
-    if not arguments.no_check and not _is_ready(project):
+    if not arguments.no_check and not _is_ready(project, "built", "build"):
         return EXIT_FAILED
-    result = run_build(project, profile)
-    print()
-    style = "good" if result.ok else "bad"
-    print_line(style, style, result.text)
-    return EXIT_OK if result.ok else EXIT_FAILED
+    return _print_result(run_build(project, profile))
+
+
+def add_test_arguments(parser):
+    parser.add_argument("extra", nargs="*", metavar="ARGUMENT",
+                        help="added to the test command; put -- before them "
+                             "when one starts with -")
+    parser.add_argument("--no-check", action="store_true",
+                        help="test also when something is missing")
+
+
+def run_test_command(project, arguments):
+    if not project.test:
+        print_error(NO_TESTS)
+        return EXIT_USAGE
+    if not arguments.no_check and not _is_ready(project, "tested", "test"):
+        return EXIT_FAILED
+    return _print_result(run_tests(project, arguments.extra))
