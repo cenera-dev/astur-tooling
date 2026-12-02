@@ -12,12 +12,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_submodules as base  # noqa: E402
-from astur_tool import process, requirements  # noqa: E402
+from astur_tool import app, process, requirements  # noqa: E402
 from astur_tool.change_pages import Phase  # noqa: E402
 from astur_tool.project import ConfigError, load_project  # noqa: E402
 from astur_tool.requirements import find_version, version_matches  # noqa: E402
-from astur_tool.screens import run_page  # noqa: E402
-from astur_tool.task_pages import BuildPage, CheckPage  # noqa: E402
+from astur_tool.screens import MenuPage, run_page  # noqa: E402
+from astur_tool.task_pages import BuildPage, CheckPage, TestsPage  # noqa: E402
 from astur_tool.terminal import Terminal  # noqa: E402
 
 PLATFORM = requirements.current_platform()
@@ -36,6 +36,10 @@ def build(*steps, name="debug"):
 
 
 WRITE = python("open('built', 'a').write('x')")
+# Writes its arguments, and fails when the first one is "fail".
+TESTS = "[test]\ncommand = " + python(
+    "import sys; open('built', 'a').write(' '.join(sys.argv[1:]) or 'x'); "
+    "exit(sys.argv[1:2] == ['fail'])") + "\n"
 # Missing until its install command has run.
 TOOL = requirement(
     "Tool", "import os; print('tool 2.1'); exit(not os.path.exists('tool'))",
@@ -182,6 +186,48 @@ class BuildTest(TaskTest):
         self.assertFalse((self.project / "ran").exists())
 
 
+class TestCommandTest(TaskTest):
+    def test_runs_the_command(self):
+        self.configure(TESTS)
+        result = self.asturtool("test", folder=self.project / "extern")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("the tests passed", result.stdout)
+        self.assertEqual(self.built(), "x")
+
+    def test_extra_arguments(self):
+        self.configure(TESTS)
+        self.run_tool(0, "test", "--", "-k", "one")
+        self.assertEqual(self.built(), "-k one")
+
+    def test_failure(self):
+        self.configure(TESTS)
+        self.assertIn("failed with exit code 1",
+                      self.run_tool(1, "test", "fail"))
+
+    def test_checks_the_requirements_first(self):
+        self.configure(TOOL + TESTS)
+        self.assertIn("not tested", self.run_tool(1, "test"))
+        self.assertEqual(self.built(), "")
+        self.run_tool(0, "test", "--no-check")
+        self.assertEqual(self.built(), "x")
+
+    def test_nothing(self):
+        self.assertIn("nothing to test", self.run_tool(2, "test"))
+
+    def test_menu_shows_it_only_with_a_command(self):
+        def names():
+            project = load_project(self.project)
+            with (mock.patch.object(app, "MenuPage", wraps=MenuPage) as menu,
+                  mock.patch.object(app, "run_page"),
+                  mock.patch.object(app, "Terminal")):
+                app.run_interactive(project, None, None)
+            return [entry.name for entry in menu.call_args.args[0]]
+
+        self.assertNotIn("test", names())
+        self.configure(TESTS)
+        self.assertIn("test", names())
+
+
 class FakeTerminal:
     """Gives the keys one by one, when the page waits for the user."""
 
@@ -268,7 +314,23 @@ class PageTest(TaskTest):
             terminal = self.run_keys(BuildPage, "enter")
         self.assertIn("interrupted", terminal.screens[-1])
 
+    def test_tests_page(self):
+        self.configure(TESTS)
+        terminal = self.run_keys(TestsPage, "enter")
+        self.assertEqual(self.built(), "x")
+        self.assertIn("the tests passed", terminal.screens[-1])
+
+    def test_tests_page_asks_when_something_is_missing(self):
+        self.configure(TOOL + TESTS)
+        terminal = self.run_keys(TestsPage, "enter", "n")
+        self.assertIn("Test anyway?", "".join(terminal.screens))
+        self.assertEqual(self.built(), "")
+        self.run_keys(TestsPage, "enter", "y")
+        self.assertEqual(self.built(), "x")
+
     def test_empty_pages(self):
+        self.assertIn("nothing to test",
+                      self.run_keys(TestsPage, "enter").screens[-1])
         self.assertIn("nothing to build",
                       self.run_keys(BuildPage, "enter", "down").screens[-1])
 
@@ -323,7 +385,9 @@ class ParseTest(unittest.TestCase):
                 "[build]\ndefault = 'x'", "[build]\nprofiles = 1",
                 "[build.profiles.x]", "[build.profiles.x]\nsteps = []",
                 "[build.profiles.x]\nsteps = ['cmake']",
-                "[build.profiles.x]\nsteps = [['a']]\nextra = 1"):
+                "[build.profiles.x]\nsteps = [['a']]\nextra = 1",
+                "test = 1", "[test]\ncomand = ['a']",
+                "[test]\ncommand = 'run tests'", "[test]\ncommand = []"):
             with self.subTest(text=text), self.assertRaises(ConfigError):
                 self.load(text)
 

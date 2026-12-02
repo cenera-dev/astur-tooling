@@ -42,11 +42,11 @@ You need Python 3.11 or later, git, and one of
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```
-pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.2.0
+pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.3.0
 ```
 
 ```
-uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.2.0
+uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.3.0
 ```
 
 To update it, run `asturtool update`. It looks for a newer release and shows the
@@ -84,7 +84,7 @@ Put an `asturtool.toml` in the root of the project repository, and commit it:
 
 ```toml
 [asturtool]
-version = ">=0.2,<1"
+version = ">=0.3,<1"
 
 [project]
 name = "my-project"
@@ -155,9 +155,20 @@ from the `PATH`. A name with a folder is relative to the project. `{python}` is
 the Python that runs the tool. With pipx or uv, that Python has only the
 standard library.
 
+### Tests
+
+```toml
+[test]
+command = ["{python}", "tools/run_tests.py"]
+```
+
+The command runs in the root of the project, like a build step, and the tests
+pass when it exits with 0. The project provides the script. Without `[test]`,
+the menu does not show **Run tests**.
+
 > [!WARNING]
-> `check` and `build` run the commands of `asturtool.toml`. Use them only in a
-> repository that you trust. The other commands do not run anything from it.
+> `check`, `build` and `test` run the commands of `asturtool.toml`. Use them
+> only in a repository that you trust. The other commands do not run anything from it.
 
 ## Commands
 
@@ -171,6 +182,9 @@ standard library.
 | `asturtool build PROFILE` | Build this profile |
 | `asturtool build --no-check` | Build also when something is missing |
 | `asturtool build --list` | Show the profiles |
+| `asturtool test` | Check, then run the test command |
+| `asturtool test -- ARGUMENTS` | Add these arguments to the test command |
+| `asturtool test --no-check` | Test also when something is missing |
 | `asturtool submodules` | Open the submodules page |
 | `asturtool submodules --list` | Fetch and show the state |
 | `asturtool submodules --update` | Update to the configured target |
@@ -227,6 +241,7 @@ reflog. It asks the remote, so a downloaded submodule needs the network.
 | `astur_tool/submodules.py` | Inspect and update |
 | `astur_tool/changes.py` | Add and remove |
 | `astur_tool/requirements.py`, `builds.py` | Check, install and build |
+| `astur_tool/testing.py` | Run the tests of a project |
 | `astur_tool/updates.py`, `version.py` | Releases and the version |
 | `astur_tool/process.py` | Runs the commands of a project |
 | `astur_tool/task_commands.py` | Command line of check and build |
@@ -262,8 +277,8 @@ python -m unittest discover tests
 ```
 git switch main
 git pull
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 GitHub Actions tests it again and creates the release. Users get a version as

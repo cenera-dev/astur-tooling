@@ -16,8 +16,9 @@ from .screens import MenuPage, SubmodulesPage, run_page
 from .submodules import (Action, Target, bring_to_target, find_submodules,
                          inspect, make_plan, no_submodules_text)
 from .task_commands import (add_build_arguments, add_check_arguments,
-                            check_usage_error, run_build_command, run_check)
-from .task_pages import BuildPage, CheckPage
+                            add_test_arguments, check_usage_error,
+                            run_build_command, run_check, run_test_command)
+from .task_pages import BuildPage, CheckPage, TestsPage
 from .terminal import (Terminal, enable_windows_codes, is_interactive, paint,
                        printable, symbols, text_width, use_utf8_output, uses_color)
 from .update_page import UpdatePage
@@ -36,6 +37,8 @@ class Command:
     run_batch: Callable
     make_page: Callable
     needs_project: bool = True
+    # Whether the menu shows it for this project.
+    in_menu: Callable = lambda project: True
 
 
 def add_submodule_arguments(parser):
@@ -176,6 +179,10 @@ COMMANDS = [
     Command("build", "Build", "Build the project",
             add_build_arguments, lambda arguments: "",
             lambda arguments: True, run_build_command, BuildPage),
+    Command("test", "Run tests", "Run the tests of the project",
+            add_test_arguments, lambda arguments: "",
+            lambda arguments: True, run_test_command, TestsPage,
+            in_menu=lambda project: bool(project.test)),
     Command("check", "Check requirements",
             "Check and install what the project needs",
             add_check_arguments, check_usage_error,
@@ -224,7 +231,8 @@ def run_interactive(project, command, arguments):
             run_page(terminal, command.make_page(project, arguments))
             return
         while True:
-            menu = MenuPage(COMMANDS, project.name)
+            menu = MenuPage([c for c in COMMANDS if c.in_menu(project)],
+                            project.name)
             run_page(terminal, menu)
             if menu.choice is None:
                 return
