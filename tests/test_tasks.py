@@ -17,7 +17,8 @@ from astur_tool.change_pages import Phase  # noqa: E402
 from astur_tool.project import ConfigError, load_project  # noqa: E402
 from astur_tool.requirements import find_version, version_matches  # noqa: E402
 from astur_tool.screens import MenuPage, run_page  # noqa: E402
-from astur_tool.task_pages import BuildPage, CheckPage, TestsPage  # noqa: E402
+from astur_tool.task_pages import (BuildPage, CheckPage, DeployPage,  # noqa: E402
+                                   TestsPage)
 from astur_tool.terminal import Terminal  # noqa: E402
 
 PLATFORM = requirements.current_platform()
@@ -31,8 +32,18 @@ def requirement(name, code, extra=""):
     return f"[[requires]]\nname = '{name}'\ncheck = {python(code)}\n{extra}\n"
 
 
-def build(*steps, name="debug"):
-    return f"[build.profiles.{name}]\nsteps = [{', '.join(steps)}]\n"
+def build(*steps, name="debug", section="build", menus=()):
+    place = "".join(f".menus.{menu}" for menu in menus)
+    return (f"[{section}{place}.profiles.{name}]\n"
+            f"steps = [{', '.join(steps)}]\n")
+
+
+def menu_names(project):
+    with (mock.patch.object(app, "MenuPage", wraps=MenuPage) as menu,
+          mock.patch.object(app, "run_page"),
+          mock.patch.object(app, "Terminal")):
+        app.run_interactive(project, None, None)
+    return [entry.name for entry in menu.call_args.args[0]]
 
 
 WRITE = python("open('built', 'a').write('x')")
@@ -186,6 +197,63 @@ class BuildTest(TaskTest):
         self.assertFalse((self.project / "ran").exists())
 
 
+def write(text):
+    return python(f"open('built', 'a').write('{text}')")
+
+
+# Two targets, each in a submenu, and one profile in the top menu.
+def targets(section="build"):
+    return (f"[{section}]\ndefault = 'android/release'\n"
+            + build(write("w"), name="release", section=section,
+                    menus=["windows"])
+            + build(write("a"), name="release", section=section,
+                    menus=["android"])
+            + build(write("d"), name="debug", section=section,
+                    menus=["android"])
+            + build(write("c"), name="clean", section=section))
+
+
+class MenuTest(TaskTest):
+    def test_profiles_in_menus(self):
+        self.configure(targets())
+        self.assertEqual(self.run_tool(0, "build", "--list").split(), [
+            "windows/release", "android/release", "(default)",
+            "android/debug", "clean"])
+        self.run_tool(0, "build")
+        self.run_tool(0, "build", "windows/release")
+        self.run_tool(0, "build", "clean")
+        self.assertIn("no such profile", self.run_tool(2, "build", "release"))
+        self.assertEqual(self.built(), "awc")
+
+    def test_one_profile_in_a_menu_is_the_default(self):
+        self.configure(build(WRITE, name="c", menus=["a", "b"]))
+        self.assertIn("a/b/c is built", self.run_tool(0, "build"))
+
+
+class DeployTest(TaskTest):
+    def test_runs_the_steps(self):
+        self.configure(TOOL + build(write("p"), name="production",
+                                    section="deploy"))
+        self.assertIn("not deployed", self.run_tool(1, "deploy"))
+        self.assertIn("production is deployed",
+                      self.run_tool(0, "deploy", "--no-check"))
+        self.assertEqual(self.built(), "p")
+
+    def test_menus(self):
+        self.configure(targets("deploy"))
+        self.run_tool(0, "deploy", "android/debug", "--no-check")
+        self.assertEqual(self.built(), "d")
+
+    def test_nothing(self):
+        self.assertIn("nothing to deploy", self.run_tool(2, "deploy"))
+
+    def test_menu_shows_it_only_when_configured(self):
+        self.configure(build(WRITE))
+        self.assertNotIn("deploy", menu_names(load_project(self.project)))
+        self.configure(build(WRITE, section="deploy"))
+        self.assertIn("deploy", menu_names(load_project(self.project)))
+
+
 class TestCommandTest(TaskTest):
     def test_runs_the_command(self):
         self.configure(TESTS)
@@ -215,17 +283,9 @@ class TestCommandTest(TaskTest):
         self.assertIn("nothing to test", self.run_tool(2, "test"))
 
     def test_menu_shows_it_only_with_a_command(self):
-        def names():
-            project = load_project(self.project)
-            with (mock.patch.object(app, "MenuPage", wraps=MenuPage) as menu,
-                  mock.patch.object(app, "run_page"),
-                  mock.patch.object(app, "Terminal")):
-                app.run_interactive(project, None, None)
-            return [entry.name for entry in menu.call_args.args[0]]
-
-        self.assertNotIn("test", names())
+        self.assertNotIn("test", menu_names(load_project(self.project)))
         self.configure(TESTS)
-        self.assertIn("test", names())
+        self.assertIn("test", menu_names(load_project(self.project)))
 
 
 class FakeTerminal:
@@ -314,6 +374,24 @@ class PageTest(TaskTest):
             terminal = self.run_keys(BuildPage, "enter")
         self.assertIn("interrupted", terminal.screens[-1])
 
+    def test_build_page_submenus(self):
+        self.configure(targets())
+        # It opens on the menu with the default, and in it on the default.
+        terminal = self.run_keys(BuildPage, "enter", "enter")
+        self.assertIn("android/release is built", terminal.screens[-1])
+        terminal = self.run_keys(BuildPage, "up", "enter", "enter")
+        self.assertIn("windows/release is built", terminal.screens[-1])
+        # Back goes up one menu, to the submenu that it left.
+        terminal = self.run_keys(BuildPage, "enter", "q", "down", "enter")
+        self.assertIn("clean is built", terminal.screens[-1])
+        self.assertEqual(self.built(), "awc")
+
+    def test_deploy_page(self):
+        self.configure(build(write("p"), name="production", section="deploy"))
+        terminal = self.run_keys(DeployPage, "enter")
+        self.assertIn("production is deployed", terminal.screens[-1])
+        self.assertEqual(self.built(), "p")
+
     def test_tests_page(self):
         self.configure(TESTS)
         terminal = self.run_keys(TestsPage, "enter")
@@ -386,6 +464,16 @@ class ParseTest(unittest.TestCase):
                 "[build.profiles.x]", "[build.profiles.x]\nsteps = []",
                 "[build.profiles.x]\nsteps = ['cmake']",
                 "[build.profiles.x]\nsteps = [['a']]\nextra = 1",
+                "[build.menus.x]", "[build.menus.x.profiles]",
+                "[build]\nmenus = 1", "[build.menus.x]\nsteps = [['a']]",
+                "[build.menus.x]\ndefault = 'y'\n[build.menus.x.profiles.y]"
+                "\nsteps = [['a']]",
+                "[build.menus.x.profiles.y]\nsteps = [['a']]\n"
+                "[build.profiles.x]\nsteps = [['a']]",
+                "[build.profiles.'a/b']\nsteps = [['a']]",
+                "[build]\ndefault = 'y'\n[build.menus.x.profiles.y]"
+                "\nsteps = [['a']]",
+                "[deploy]\nprofiles = 1", "[deploy]\ncommand = ['a']",
                 "test = 1", "[test]\ncomand = ['a']",
                 "[test]\ncommand = 'run tests'", "[test]\ncommand = []"):
             with self.subTest(text=text), self.assertRaises(ConfigError):

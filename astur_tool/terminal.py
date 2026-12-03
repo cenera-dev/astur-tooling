@@ -28,12 +28,12 @@ STYLES = {
 UNICODE_SYMBOLS = {
     "pointer": "❯", "on": "◉", "off": "◯", "good": "✔", "bad": "✖",
     "blocked": "▲", "up": "↑", "down": "↓", "arrow": "→", "line": "─",
-    "cut": "…", "spinner": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏",
+    "cut": "…", "submenu": "›", "spinner": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏",
 }
 ASCII_SYMBOLS = {
     "pointer": ">", "on": "*", "off": "o", "good": "+", "bad": "x",
     "blocked": "!", "up": "^", "down": "v", "arrow": "->", "line": "-",
-    "cut": "~", "spinner": "|/-\\",
+    "cut": "~", "submenu": "/", "spinner": "|/-\\",
 }
 
 ENTER_SCREEN = "\x1b[?1049h\x1b[?25l"

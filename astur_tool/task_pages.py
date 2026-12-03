@@ -1,6 +1,6 @@
-"""The full-screen pages that check the requirements, build and test."""
+"""The full-screen pages that check the requirements, build, deploy and test."""
 
-from .builds import run_build
+from .builds import BUILD, DEPLOY, Menu, run_profile
 from .change_pages import ChangePage, Phase
 from .process import command_text
 from .requirements import (Check, Requirement, check_all, install_all,
@@ -8,7 +8,7 @@ from .requirements import (Check, Requirement, check_all, install_all,
 from .screens import (BACK_KEYS, MAX_NAME_WIDTH, title_lines,
                       window_start, with_footer)
 from .submodules import Result
-from .task_commands import NO_PROFILES, NO_TESTS, NOTHING_REQUIRED
+from .task_commands import NO_TESTS, NOTHING_REQUIRED
 from .terminal import pad_text, printable, symbols, text_width
 from .testing import run_tests
 
@@ -174,48 +174,94 @@ class CheckedJobPage(TaskPage):
                 for check in self._missing]
 
 
-class BuildPage(CheckedJobPage):
+class ProfilesPage(CheckedJobPage):
+    """The profiles of a menu. Enter opens a submenu, and q goes back up."""
+
+    TASK = BUILD
+
     def __init__(self, project, arguments):
         super().__init__(project)
-        self._build = project.build
-        default = self._build.find(self._build.default)
-        if default:
-            self._cursor = self._build.profiles.index(default)
+        self._profiles = getattr(project, self.TASK.section)
+        self._menus = [self._profiles.menu]
+        self._cursor = self._index_of(self._profiles.default)
+
+    @property
+    def _items(self):
+        menu = self._menus[-1]
+        return [*menu.menus, *menu.profiles]
+
+    # The default profile, or the submenu that contains it.
+    def _index_of(self, name):
+        return next((index for index, item in enumerate(self._items)
+                     if item.name == name
+                     or isinstance(item, Menu) and item.contains(name)), 0)
 
     def _on_edit_key(self, key):
-        self._move_cursor(key, len(self._build.profiles))
-        if key in BACK_KEYS:
+        items = self._items
+        self._move_cursor(key, len(items))
+        if key in BACK_KEYS and len(self._menus) > 1:
+            left = self._menus.pop()
+            self._cursor = self._items.index(left)
+        elif key in BACK_KEYS:
             self.finished = True
-        elif key == "enter" and self._build.profiles:
+        elif key == "enter" and items and isinstance(items[self._cursor],
+                                                     Menu):
+            self._menus.append(items[self._cursor])
+            self._cursor = self._index_of(self._profiles.default)
+        elif key == "enter" and items:
             self._check_then_run()
 
     def _apply(self):
-        profile = self._build.profiles[self._cursor]
-        self._set_job(lambda: run_build(self._project, profile), self._done)
+        profile = self._items[self._cursor]
+        self._set_job(lambda: run_profile(self._project, profile,
+                                          self.TASK.done), self._done)
 
     def _details(self):
         if self._phase is Phase.CONFIRM:
             return self._missing_details()
-        steps = self._build.profiles[self._cursor].steps
+        item = self._items[self._cursor]
+        if isinstance(item, Menu):
+            return [(profile.name, "dim") for profile in item.all_profiles()]
         return [(f"{index}. {command_text(step)}", "dim")
-                for index, step in enumerate(steps, 1)]
+                for index, step in enumerate(item.steps, 1)]
+
+    def _row(self, index, item):
+        current = index == self._cursor
+        default = self._profiles.default
+        if isinstance(item, Menu):
+            return [(pad_text(item.short_name + " " + symbols()["submenu"],
+                              24), "cursor" if current else "bold"),
+                    ("default" if item.contains(default) else "", "dim")]
+        return [(pad_text(item.short_name, 24), "cursor" if current else ""),
+                ("default" if item.name == default else "", "dim")]
 
     def lines(self, columns, rows):
-        body = title_lines("build", self._project.name, columns)
+        task = self.TASK
+        place = self._menus[-1].name
+        body = title_lines(task.section, self._project.name
+                           + (f"  {place}" if place else ""), columns)
         body.append([("", "")])
+        items = self._items
+        opens = items and isinstance(items[self._cursor], Menu)
         arrows = symbols()["up"] + symbols()["down"]
-        footer = self._footer("Something is missing. Build anyway?", (
-            (arrows, "move"), ("enter", "build"), ("q", "back")))
-        if not self._build.profiles:
-            body.append([("  " + NO_PROFILES, "dim")])
+        footer = self._footer(
+            f"Something is missing. {task.verb.capitalize()} anyway?",
+            ((arrows, "move"), ("enter", "open" if opens else task.verb),
+             ("q", "up" if len(self._menus) > 1 else "back")))
+        if not items:
+            body.append([("  " + task.nothing, "dim")])
             return with_footer(body, footer, rows)
-        items = [[(pad_text(profile.name, 24),
-                   "cursor" if index == self._cursor else ""),
-                  ("default" if profile.name == self._build.default else "",
-                   "dim")]
-                 for index, profile in enumerate(self._build.profiles)]
-        return self._page_lines(body, items, self._details(), footer, columns,
-                                rows)
+        return self._page_lines(
+            body, [self._row(index, item) for index, item in enumerate(items)],
+            self._details(), footer, columns, rows)
+
+
+class BuildPage(ProfilesPage):
+    TASK = BUILD
+
+
+class DeployPage(ProfilesPage):
+    TASK = DEPLOY
 
 
 class TestsPage(CheckedJobPage):

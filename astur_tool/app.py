@@ -15,10 +15,11 @@ from .project import ConfigError, load_project
 from .screens import MenuPage, SubmodulesPage, run_page
 from .submodules import (Action, Target, bring_to_target, find_submodules,
                          inspect, make_plan, no_submodules_text)
-from .task_commands import (add_build_arguments, add_check_arguments,
-                            add_test_arguments, check_usage_error,
-                            run_build_command, run_check, run_test_command)
-from .task_pages import BuildPage, CheckPage, TestsPage
+from .builds import BUILD, DEPLOY
+from .task_commands import (add_check_arguments, add_test_arguments,
+                            check_usage_error, profile_arguments,
+                            profile_command, run_check, run_test_command)
+from .task_pages import BuildPage, CheckPage, DeployPage, TestsPage
 from .terminal import (Terminal, enable_windows_codes, is_interactive, paint,
                        printable, symbols, text_width, use_utf8_output, uses_color)
 from .update_page import UpdatePage
@@ -177,12 +178,16 @@ def run_remove_batch(project, arguments):
 
 COMMANDS = [
     Command("build", "Build", "Build the project",
-            add_build_arguments, lambda arguments: "",
-            lambda arguments: True, run_build_command, BuildPage),
+            profile_arguments(BUILD), lambda arguments: "",
+            lambda arguments: True, profile_command(BUILD), BuildPage),
     Command("test", "Run tests", "Run the tests of the project",
             add_test_arguments, lambda arguments: "",
             lambda arguments: True, run_test_command, TestsPage,
             in_menu=lambda project: bool(project.test)),
+    Command("deploy", "Deploy", "Deploy the project",
+            profile_arguments(DEPLOY), lambda arguments: "",
+            lambda arguments: True, profile_command(DEPLOY), DeployPage,
+            in_menu=lambda project: bool(project.deploy.profiles)),
     Command("check", "Check requirements",
             "Check and install what the project needs",
             add_check_arguments, check_usage_error,

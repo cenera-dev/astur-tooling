@@ -42,11 +42,11 @@ You need Python 3.11 or later, git, and one of
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```
-pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.3.0
+pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.4.0
 ```
 
 ```
-uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.3.0
+uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.4.0
 ```
 
 To update it, run `asturtool update`. It looks for a newer release and shows the
@@ -84,7 +84,7 @@ Put an `asturtool.toml` in the root of the project repository, and commit it:
 
 ```toml
 [asturtool]
-version = ">=0.3,<1"
+version = ">=0.4,<1"
 
 [project]
 name = "my-project"
@@ -150,10 +150,51 @@ steps = [
 The steps run in order in the root of the project, and the first failure stops
 the build.
 
+#### Submenus
+
+When a project builds more than one target, put the profiles of each target in a
+submenu. The page shows each submenu as a line that opens with enter, and `q`
+goes back up:
+
+```toml
+[build]
+default = "windows/release"
+
+[build.menus.windows.profiles.release]
+steps = [["cmake", "--build", "--preset", "windows-release"]]
+
+[build.menus.android.profiles.debug]
+steps = [["{python}", "tools/build_android.py", "--debug"]]
+
+[build.profiles.clean]
+steps = [["cmake", "--build", "--preset", "debug", "--target", "clean"]]
+```
+
+The full name of a profile has its submenus, like `windows/release`. Use it for
+`default` and on the command line. A submenu can have profiles, other submenus,
+or both. Without `menus`, the build works as before.
+
 A command is a list, and it runs without a shell. A name without a folder comes
 from the `PATH`. A name with a folder is relative to the project. `{python}` is
 the Python that runs the tool. With pipx or uv, that Python has only the
 standard library.
+
+### Deploy
+
+```toml
+[deploy]
+default = "staging"
+
+[deploy.profiles.staging]
+steps = [["{python}", "tools/deploy.py", "--to", "staging"]]
+
+[deploy.profiles.production]
+steps = [["{python}", "tools/deploy.py", "--to", "production"]]
+```
+
+`[deploy]` works like `[build]`: profiles of steps, with optional
+[submenus](#submenus) and a `default`. A step is a command, or a script of the
+project with `{python}`. Without `[deploy]`, the menu does not show **Deploy**.
 
 ### Tests
 
@@ -167,7 +208,7 @@ pass when it exits with 0. The project provides the script. Without `[test]`,
 the menu does not show **Run tests**.
 
 > [!WARNING]
-> `check`, `build` and `test` run the commands of `asturtool.toml`. Use them
+> `check`, `build`, `deploy` and `test` run the commands of `asturtool.toml`. Use them
 > only in a repository that you trust. The other commands do not run anything from it.
 
 ## Commands
@@ -181,7 +222,12 @@ the menu does not show **Run tests**.
 | `asturtool build` | Check, then build the default profile |
 | `asturtool build PROFILE` | Build this profile |
 | `asturtool build --no-check` | Build also when something is missing |
+| `asturtool build MENU/PROFILE` | Build this profile of a submenu |
 | `asturtool build --list` | Show the profiles |
+| `asturtool deploy` | Check, then deploy the default profile |
+| `asturtool deploy PROFILE` | Deploy this profile |
+| `asturtool deploy --no-check` | Deploy also when something is missing |
+| `asturtool deploy --list` | Show the profiles |
 | `asturtool test` | Check, then run the test command |
 | `asturtool test -- ARGUMENTS` | Add these arguments to the test command |
 | `asturtool test --no-check` | Test also when something is missing |
@@ -277,8 +323,8 @@ python -m unittest discover tests
 ```
 git switch main
 git pull
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 GitHub Actions tests it again and creates the release. Users get a version as
