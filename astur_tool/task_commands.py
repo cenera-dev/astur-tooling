@@ -1,6 +1,6 @@
-"""The check and build commands, without the full-screen pages."""
+"""The check, build, deploy and test commands, without the full-screen pages."""
 
-from .builds import run_build
+from .builds import run_profile
 from .git import defer_interrupts
 from .output import (EXIT_FAILED, EXIT_OK, EXIT_USAGE, print_error, print_line)
 from .requirements import check_all, install_all, installable, missing
@@ -8,7 +8,6 @@ from .terminal import is_interactive, pad_text, printable, text_width
 from .testing import run_tests
 
 NOTHING_REQUIRED = "There is nothing to check: no [[requires]], no submodules."
-NO_PROFILES = "There is nothing to build: no [build.profiles] in asturtool.toml."
 NO_TESTS = "There is nothing to test: no [test] in asturtool.toml."
 
 
@@ -70,21 +69,25 @@ def run_check(project, arguments):
     return EXIT_FAILED if missing(checks) else EXIT_OK
 
 
-def add_build_arguments(parser):
-    parser.add_argument("profile", nargs="?", metavar="PROFILE",
-                        help="the profile to build (default: build.default)")
-    parser.add_argument("--list", action="store_true",
-                        help="show the profiles and build nothing")
-    parser.add_argument("--no-check", action="store_true",
-                        help="build also when something is missing")
+def profile_arguments(task):
+    def add(parser):
+        parser.add_argument(
+            "profile", nargs="?", metavar="PROFILE",
+            help=f"the profile to {task.verb}, with its menus like "
+                 f"menu/profile (default: {task.section}.default)")
+        parser.add_argument("--list", action="store_true",
+                            help=f"show the profiles and {task.verb} nothing")
+        parser.add_argument("--no-check", action="store_true",
+                            help=f"{task.verb} also when something is missing")
+    return add
 
 
-def _find_profile(build, name):
-    profile = build.find(name)
+def _find_profile(profiles, name):
+    profile = profiles.find(name)
     if profile is None:
         reason = (f"no such profile: {name}." if name
                   else "there is no default profile.")
-        names = ", ".join(p.name for p in build.profiles)
+        names = ", ".join(p.name for p in profiles.profiles)
         print_error(f"{reason} Use one of: {names}")
     return profile
 
@@ -105,22 +108,26 @@ def _print_result(result):
     return EXIT_OK if result.ok else EXIT_FAILED
 
 
-def run_build_command(project, arguments):
-    build = project.build
-    if not build.profiles:
-        print_error(NO_PROFILES)
-        return EXIT_USAGE
-    if arguments.list:
-        for profile in build.profiles:
-            mark = "  (default)" if profile.name == build.default else ""
-            print(printable(profile.name + mark))
-        return EXIT_OK
-    profile = _find_profile(build, arguments.profile or build.default)
-    if profile is None:
-        return EXIT_USAGE
-    if not arguments.no_check and not _is_ready(project, "built", "build"):
-        return EXIT_FAILED
-    return _print_result(run_build(project, profile))
+def profile_command(task):
+    def run(project, arguments):
+        profiles = getattr(project, task.section)
+        if not profiles.profiles:
+            print_error(task.nothing)
+            return EXIT_USAGE
+        if arguments.list:
+            for profile in profiles.profiles:
+                mark = ("  (default)" if profile.name == profiles.default
+                        else "")
+                print(printable(profile.name + mark))
+            return EXIT_OK
+        profile = _find_profile(profiles, arguments.profile or profiles.default)
+        if profile is None:
+            return EXIT_USAGE
+        if not arguments.no_check and not _is_ready(project, task.done,
+                                                    task.verb):
+            return EXIT_FAILED
+        return _print_result(run_profile(project, profile, task.done))
+    return run
 
 
 def add_test_arguments(parser):

@@ -4,7 +4,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .builds import Build, parse_build
+from .builds import Profiles, parse_profiles
 from .config import ConfigError, check_names, text_setting
 from .requirements import parse_requirements, version_matches
 from .submodules import Target
@@ -13,7 +13,7 @@ from .version import VERSION
 
 CONFIG_NAME = "asturtool.toml"
 KNOWN_SECTIONS = {"asturtool", "project", "submodules", "requires", "build",
-                  "test"}
+                  "deploy", "test"}
 KNOWN_SETTINGS = {"asturtool": {"version"}, "project": {"name"},
                   "submodules": {"folder", "target"}}
 
@@ -25,7 +25,8 @@ class Project:
     folder: str = ""
     target: Target = Target.LATEST
     requirements: tuple = ()
-    build: Build = Build()
+    build: Profiles = Profiles()
+    deploy: Profiles = Profiles()
     test: tuple = ()
 
 
@@ -90,7 +91,8 @@ def load_project(root):
                        _folder(submodules.get("folder", "")),
                        _target(submodules.get("target", Target.LATEST.value)),
                        parse_requirements(config.get("requires", [])),
-                       parse_build(config.get("build", {})),
+                       parse_profiles(config.get("build", {}), "build"),
+                       parse_profiles(config.get("deploy", {}), "deploy"),
                        parse_test(config.get("test", {})))
     except ConfigError as error:
         raise ConfigError(f"{CONFIG_NAME}: {error}") from None
