@@ -1,4 +1,5 @@
-"""Profiles of steps, in optional submenus: the [build] and [deploy] sections."""
+"""Profiles of steps, in optional submenus: the [build], [deploy] and [tasks]
+sections."""
 
 from dataclasses import dataclass
 
@@ -44,7 +45,7 @@ class Menu:
 
 @dataclass(frozen=True)
 class Task:
-    """What differs between the build and the deploy."""
+    """What differs between the build, the deploy and the tasks."""
 
     section: str
     verb: str
@@ -58,6 +59,7 @@ class Task:
 
 BUILD = Task("build", "build", "built")
 DEPLOY = Task("deploy", "deploy", "deployed")
+TASKS = Task("tasks", "run", "done")
 
 
 @dataclass(frozen=True)

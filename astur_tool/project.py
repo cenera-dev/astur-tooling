@@ -13,7 +13,7 @@ from .version import VERSION
 
 CONFIG_NAME = "asturtool.toml"
 KNOWN_SECTIONS = {"asturtool", "project", "submodules", "requires", "build",
-                  "deploy", "test"}
+                  "deploy", "test", "tasks"}
 KNOWN_SETTINGS = {"asturtool": {"version"}, "project": {"name"},
                   "submodules": {"folder", "target"}}
 
@@ -28,6 +28,7 @@ class Project:
     build: Profiles = Profiles()
     deploy: Profiles = Profiles()
     test: tuple = ()
+    tasks: Profiles = Profiles()
 
 
 def _read(path):
@@ -93,6 +94,7 @@ def load_project(root):
                        parse_requirements(config.get("requires", [])),
                        parse_profiles(config.get("build", {}), "build"),
                        parse_profiles(config.get("deploy", {}), "deploy"),
-                       parse_test(config.get("test", {})))
+                       parse_test(config.get("test", {})),
+                       parse_profiles(config.get("tasks", {}), "tasks"))
     except ConfigError as error:
         raise ConfigError(f"{CONFIG_NAME}: {error}") from None

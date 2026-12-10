@@ -15,11 +15,12 @@ from .project import ConfigError, load_project
 from .screens import MenuPage, SubmodulesPage, run_page
 from .submodules import (Action, Target, bring_to_target, find_submodules,
                          inspect, make_plan, no_submodules_text)
-from .builds import BUILD, DEPLOY
+from .builds import BUILD, DEPLOY, TASKS
 from .task_commands import (add_check_arguments, add_test_arguments,
                             check_usage_error, profile_arguments,
                             profile_command, run_check, run_test_command)
-from .task_pages import BuildPage, CheckPage, DeployPage, TestsPage
+from .task_pages import (BuildPage, CheckPage, DeployPage, TasksPage,
+                         TestsPage)
 from .terminal import (Terminal, enable_windows_codes, is_interactive, paint,
                        printable, symbols, text_width, use_utf8_output, uses_color)
 from .update_page import UpdatePage
@@ -188,6 +189,10 @@ COMMANDS = [
             profile_arguments(DEPLOY), lambda arguments: "",
             lambda arguments: True, profile_command(DEPLOY), DeployPage,
             in_menu=lambda project: bool(project.deploy.profiles)),
+    Command("run", "Run a task", "Run a task of the project",
+            profile_arguments(TASKS), lambda arguments: "",
+            lambda arguments: True, profile_command(TASKS), TasksPage,
+            in_menu=lambda project: bool(project.tasks.profiles)),
     Command("check", "Check requirements",
             "Check and install what the project needs",
             add_check_arguments, check_usage_error,

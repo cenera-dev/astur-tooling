@@ -1,6 +1,7 @@
-"""The full-screen pages that check the requirements, build, deploy and test."""
+"""The full-screen pages that check the requirements, build, deploy, test and
+run the tasks."""
 
-from .builds import BUILD, DEPLOY, Menu, run_profile
+from .builds import BUILD, DEPLOY, TASKS, Menu, run_profile
 from .change_pages import ChangePage, Phase
 from .process import command_text
 from .requirements import (Check, Requirement, check_all, install_all,
@@ -262,6 +263,10 @@ class BuildPage(ProfilesPage):
 
 class DeployPage(ProfilesPage):
     TASK = DEPLOY
+
+
+class TasksPage(ProfilesPage):
+    TASK = TASKS
 
 
 class TestsPage(CheckedJobPage):

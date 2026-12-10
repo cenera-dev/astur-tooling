@@ -18,7 +18,7 @@ from astur_tool.project import ConfigError, load_project  # noqa: E402
 from astur_tool.requirements import find_version, version_matches  # noqa: E402
 from astur_tool.screens import MenuPage, run_page  # noqa: E402
 from astur_tool.task_pages import (BuildPage, CheckPage, DeployPage,  # noqa: E402
-                                   TestsPage)
+                                   TasksPage, TestsPage)
 from astur_tool.terminal import Terminal  # noqa: E402
 
 PLATFORM = requirements.current_platform()
@@ -254,6 +254,37 @@ class DeployTest(TaskTest):
         self.assertIn("deploy", menu_names(load_project(self.project)))
 
 
+class RunTaskTest(TaskTest):
+    def test_runs_the_steps(self):
+        self.configure(TOOL + build(write("s"), name="start", section="tasks",
+                                    menus=["emulator"]))
+        self.assertIn("not done", self.run_tool(1, "run", "emulator/start"))
+        self.assertIn("emulator/start is done",
+                      self.run_tool(0, "run", "emulator/start", "--no-check"))
+        self.assertEqual(self.built(), "s")
+
+    def test_default_and_list(self):
+        self.configure(targets("tasks"))
+        listed = self.run_tool(0, "run", "--list")
+        self.assertIn("android/release  (default)", listed)
+        self.assertIn("windows/release", listed)
+        self.run_tool(0, "run", "--no-check")
+        self.assertEqual(self.built(), "a")
+
+    def test_unknown_task(self):
+        self.configure(targets("tasks"))
+        self.assertIn("no such profile", self.run_tool(2, "run", "nothing"))
+
+    def test_nothing(self):
+        self.assertIn("nothing to run", self.run_tool(2, "run"))
+
+    def test_menu_shows_it_only_when_configured(self):
+        self.configure(build(WRITE))
+        self.assertNotIn("run", menu_names(load_project(self.project)))
+        self.configure(build(WRITE, section="tasks"))
+        self.assertIn("run", menu_names(load_project(self.project)))
+
+
 class TestCommandTest(TaskTest):
     def test_runs_the_command(self):
         self.configure(TESTS)
@@ -392,6 +423,15 @@ class PageTest(TaskTest):
         self.assertIn("production is deployed", terminal.screens[-1])
         self.assertEqual(self.built(), "p")
 
+    def test_tasks_page_submenus(self):
+        self.configure(build(write("s"), name="start", section="tasks",
+                             menus=["emulator"])
+                       + build(write("x"), name="stop", section="tasks",
+                               menus=["emulator"]))
+        terminal = self.run_keys(TasksPage, "enter", "down", "enter")
+        self.assertIn("emulator/stop is done", terminal.screens[-1])
+        self.assertEqual(self.built(), "x")
+
     def test_tests_page(self):
         self.configure(TESTS)
         terminal = self.run_keys(TestsPage, "enter")
@@ -474,6 +514,8 @@ class ParseTest(unittest.TestCase):
                 "[build]\ndefault = 'y'\n[build.menus.x.profiles.y]"
                 "\nsteps = [['a']]",
                 "[deploy]\nprofiles = 1", "[deploy]\ncommand = ['a']",
+                "tasks = 1", "[tasks]\nsteps = [['a']]",
+                "[tasks]\ndefault = 'x'", "[tasks.menus.x]",
                 "test = 1", "[test]\ncomand = ['a']",
                 "[test]\ncommand = 'run tests'", "[test]\ncommand = []"):
             with self.subTest(text=text), self.assertRaises(ConfigError):

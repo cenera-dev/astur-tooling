@@ -42,11 +42,11 @@ You need Python 3.11 or later, git, and one of
 [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```
-pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.4.0
+pipx install git+https://github.com/cenera-dev/astur-tooling.git@v0.5.0
 ```
 
 ```
-uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.4.0
+uv tool install git+https://github.com/cenera-dev/astur-tooling.git@v0.5.0
 ```
 
 To update it, run `asturtool update`. It looks for a newer release and shows the
@@ -196,6 +196,21 @@ steps = [["{python}", "tools/deploy.py", "--to", "production"]]
 [submenus](#submenus) and a `default`. A step is a command, or a script of the
 project with `{python}`. Without `[deploy]`, the menu does not show **Deploy**.
 
+### Tasks
+
+```toml
+[tasks.menus.emulator.profiles.start]
+steps = [["{python}", "tools/emulator.py", "start"]]
+
+[tasks.menus.emulator.profiles.stop]
+steps = [["{python}", "tools/emulator.py", "stop"]]
+```
+
+`[tasks]` is for the other jobs of a project, like starting a device or
+cleaning a cache. It works like `[build]`: profiles of steps, with optional
+[submenus](#submenus) and a `default`. Without `[tasks]`, the menu does not show
+**Run a task**.
+
 ### Tests
 
 ```toml
@@ -208,7 +223,7 @@ pass when it exits with 0. The project provides the script. Without `[test]`,
 the menu does not show **Run tests**.
 
 > [!WARNING]
-> `check`, `build`, `deploy` and `test` run the commands of `asturtool.toml`. Use them
+> `check`, `build`, `deploy`, `test` and `run` run the commands of `asturtool.toml`. Use them
 > only in a repository that you trust. The other commands do not run anything from it.
 
 ## Commands
@@ -231,6 +246,10 @@ the menu does not show **Run tests**.
 | `asturtool test` | Check, then run the test command |
 | `asturtool test -- ARGUMENTS` | Add these arguments to the test command |
 | `asturtool test --no-check` | Test also when something is missing |
+| `asturtool run` | Check, then run the default task |
+| `asturtool run MENU/PROFILE` | Run this task |
+| `asturtool run --no-check` | Run also when something is missing |
+| `asturtool run --list` | Show the tasks |
 | `asturtool submodules` | Open the submodules page |
 | `asturtool submodules --list` | Fetch and show the state |
 | `asturtool submodules --update` | Update to the configured target |
@@ -323,8 +342,8 @@ python -m unittest discover tests
 ```
 git switch main
 git pull
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 GitHub Actions tests it again and creates the release. Users get a version as

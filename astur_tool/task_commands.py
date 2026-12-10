@@ -1,4 +1,5 @@
-"""The check, build, deploy and test commands, without the full-screen pages."""
+"""The check, build, deploy, test and run commands, without the full-screen
+pages."""
 
 from .builds import run_profile
 from .git import defer_interrupts
